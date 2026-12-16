@@ -1,4 +1,4 @@
-# bagatelle--desktop-read-eca
+# emacs-bagatelle--desktop-read-eca
 
 A *bagatelle* is a short, light piece of music, often a variation on
 someone else's tune. This repo is one: my own tuning of, and glue between,

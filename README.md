@@ -84,7 +84,8 @@ Loading the file sets everything up: there is no mode to turn on. Keep
 | `M-x gm/bagatelle-eca-restore-snapshot` | Write the chat list now |
 | `M-x gm/bagatelle-eca-restore-save-desktop` | Save the desktop now |
 
-No keys are bound: I run these with `M-x`.
+No keys are bound: I run these with `M-x`. The package does not turn on
+`desktop-save-mode`, so run `M-x desktop-read` yourself after a restart.
 
 ## Settings
 
@@ -94,25 +95,19 @@ the timers start at load time.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `gm/bagatelle-eca-restore-desktop-autosave` | `t` | Save the desktop at all. Set to `nil` if you have your own desktop.el set-up |
+| `gm/bagatelle-eca-restore-desktop-autosave` | `t` | Save the desktop at all. Set to `nil` if you already save it another way: the chats still come back whenever `desktop-read` runs, through `desktop-after-read-hook` |
 | `gm/bagatelle-eca-restore-desktop-interval` | `1800` | Seconds between desktop saves; `nil` for only at quit |
 | `gm/bagatelle-eca-restore-desktop-dir` | `user-emacs-directory` | Where the desktop is saved. `M-x desktop-read` finds it by itself only in a directory listed in `desktop-path` |
 | `gm/bagatelle-eca-restore-interval` | `60` | Seconds between chat-list snapshots |
 | `gm/bagatelle-eca-restore-file` | `eca-open-chats.eld` | The chat list |
 | `gm/bagatelle-eca-restore-previous-file` | `eca-open-chats.prev.eld` | The earlier Emacs's chat list |
 
-## Left to your own config
+## Known limits
 
-- **Restoring.** Run `M-x desktop-read` yourself after a restart. The
-  package does not turn on `desktop-save-mode`.
 - **Restore soon.** The desktop save always overwrites the file without
   asking. If you wait longer than one interval (30 minutes) after
   restarting, the new session's layout replaces the old one. (The chat list
   does not have this problem; see above.)
-- **Your own desktop.el set-up.** If you already save the desktop another
-  way, set `gm/bagatelle-eca-restore-desktop-autosave` to `nil`. The chats
-  still come back whenever `desktop-read` runs, through
-  `desktop-after-read-hook`.
 
 ## How it uses ECA
 

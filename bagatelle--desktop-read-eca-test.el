@@ -1,4 +1,4 @@
-;;; bagatelle-eca-restore-test.el --- Tests for bagatelle-eca-restore  -*- lexical-binding: t -*-
+;;; bagatelle--desktop-read-eca-test.el --- Tests for bagatelle--desktop-read-eca  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -6,7 +6,7 @@
 ;;; Commentary:
 
 ;; Run from the repo root:
-;;   emacs -Q --batch -L . -l bagatelle-eca-restore-test.el -f ert-run-tests-batch-and-exit
+;;   emacs -Q --batch -L . -l bagatelle--desktop-read-eca-test.el -f ert-run-tests-batch-and-exit
 ;; ECA itself is stubbed: sessions are plists, and `chat/open' requests are
 ;; queued so each test decides when and how they answer.
 
@@ -16,7 +16,7 @@
 (require 'cl-lib)
 (add-to-list 'load-path
              (file-name-directory (or load-file-name buffer-file-name)))
-(require 'bagatelle-eca-restore)
+(require 'bagatelle--desktop-read-eca)
 
 (defvar eca--sessions nil)
 (defvar eca-chat-history-page-size nil)
@@ -193,4 +193,4 @@
   (should (memq #'gm/bagatelle-eca-restore-save-desktop kill-emacs-hook))
   (should (memq #'gm/bagatelle-eca-restore-open-chats desktop-after-read-hook)))
 
-;;; bagatelle-eca-restore-test.el ends here
+;;; bagatelle--desktop-read-eca-test.el ends here

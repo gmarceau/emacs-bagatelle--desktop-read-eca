@@ -1,4 +1,4 @@
-;;; bagatelle-eca-restore.el --- Reopen the Emacs layout and ECA chats after Emacs dies  -*- lexical-binding: t -*-
+;;; bagatelle--desktop-read-eca.el --- Reopen the Emacs layout and ECA chats after Emacs dies  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -97,18 +97,24 @@ Read when this file loads."
   :type '(choice (const :tag "Only at quit" nil) natnum))
 
 (defcustom gm/bagatelle-eca-restore-desktop-dir user-emacs-directory
-  "The directory the desktop is saved to, and that `desktop-read' reads by default."
+  "The directory the desktop is saved to.
+\\[desktop-read] finds the file by itself only in a directory listed
+in `desktop-path'.  The default directory is listed there."
   :type 'directory)
 
-(defvar gm/bagatelle-eca-restore--timer nil)
-(defvar gm/bagatelle-eca-restore--desktop-timer nil)
+(defvar gm/bagatelle-eca-restore--timer nil
+  "The timer that snapshots the open ECA chats, once ECA has loaded.")
+(defvar gm/bagatelle-eca-restore--desktop-timer nil
+  "The timer that saves the desktop, or nil when there is none.")
 (defvar gm/bagatelle-eca-restore--last-snapshot nil
   "The chats last written, so an unchanged list is not rewritten.")
 
 ;;;; Snapshot
 
 (defun gm/bagatelle-eca-restore--open-chats ()
-  "Return ((ROOT (ID . TITLE)...)...) for the chats with live buffers."
+  "Return the chats that have a live buffer, grouped by workspace.
+The value is ((ROOT (ID . TITLE)...)...).  A workspace with no open
+chat is left out, so there is nothing to restart for it."
   (cl-loop
    for session in (eca-vals eca--sessions)
    for chats = (cl-loop for (id . buf) in (eca--session-chats session)
@@ -130,10 +136,11 @@ Read when this file loads."
         (read (current-buffer))))))
 
 (defun gm/bagatelle-eca-restore--write-snapshot (chats)
-  "Write CHATS to `gm/bagatelle-eca-restore-file' atomically.
+  "Write CHATS to `gm/bagatelle-eca-restore-file'.
 The first write of this Emacs moves an earlier Emacs's file aside to
-`gm/bagatelle-eca-restore-previous-file', so starting one session before
-restoring does not overwrite the full list."
+`gm/bagatelle-eca-restore-previous-file', so opening one chat before
+restoring does not lose the full list.  The file is replaced in one
+step, so a crash in the middle of a write leaves the old one whole."
   (let ((old (gm/bagatelle-eca-restore--read-snapshot gm/bagatelle-eca-restore-file)))
     (when (and old (not (equal (plist-get old :pid) (emacs-pid))))
       (rename-file gm/bagatelle-eca-restore-file gm/bagatelle-eca-restore-previous-file t)))
@@ -148,8 +155,9 @@ restoring does not overwrite the full list."
 
 (defun gm/bagatelle-eca-restore-snapshot ()
   "Record the open ECA chats in `gm/bagatelle-eca-restore-file'.
-Writes nothing when no chat is open, so a fresh Emacs keeps the last
-list, and nothing when the list has not changed."
+This is the list \\[gm/bagatelle-eca-restore-open-chats] reopens after
+Emacs dies.  Writes nothing when no chat is open, so a fresh Emacs
+keeps the last list, and nothing when the list has not changed."
   (interactive)
   (with-demoted-errors "gm/bagatelle-eca-restore-snapshot: %S"
     (when (bound-and-true-p eca--sessions)
@@ -159,7 +167,8 @@ list, and nothing when the list has not changed."
           (setq gm/bagatelle-eca-restore--last-snapshot chats))))))
 
 (defun gm/bagatelle-eca-restore--snapshot-enable ()
-  "Start snapshotting open ECA chats on a timer and on session changes."
+  "Start recording the open ECA chats on a timer and on session changes.
+Runs once ECA has loaded: before that there is no chat to record."
   (add-hook 'eca-sessions-updated-hook #'gm/bagatelle-eca-restore-snapshot)
   (unless (timerp gm/bagatelle-eca-restore--timer)
     (setq gm/bagatelle-eca-restore--timer
@@ -178,10 +187,11 @@ which case the earlier one was moved to the previous file."
       (gm/bagatelle-eca-restore--read-snapshot gm/bagatelle-eca-restore-previous-file))))
 
 (defun gm/bagatelle-eca-restore--open-chat-ids (session ids done)
-  "Reopen chat IDS in SESSION one after another.
+  "Reopen the chats IDS in SESSION, one after another, in the background.
 Then call DONE with the number reopened and the number already open.
-ECA opens one chat at a time per session, so each `chat/open' is sent
-from the previous one's callback.  Nothing here waits."
+ECA opens one chat at a time per session, so each chat is asked for
+only when the one before has answered.  A chat that fails is reported
+in a message and the rest still open."
   (let ((opened 0) (already 0))
     (cl-labels
         ((next (rest)
@@ -222,9 +232,14 @@ from the previous one's callback.  Nothing here waits."
       (next ids))))
 
 (defun gm/bagatelle-eca-restore-open-chats ()
-  "Start the ECA session of each workspace in the last snapshot and
-reopen the chats that were open.  Returns right away; a message
-reports each workspace as its chats come back."
+  "Reopen the ECA chats that were open when the last Emacs stopped.
+Starts the ECA session of each workspace in the last snapshot, then
+reopens its chats.  Returns right away; a message reports each
+workspace as its chats come back.
+
+\\[desktop-read] runs this after it restores the layout.  It never runs
+at startup: a chat that was in the middle of a tool call when Emacs
+died could jam the new Emacs before you can use it."
   (interactive)
   (require 'eca)
   (require 'eca-chat)
@@ -257,10 +272,15 @@ reports each workspace as its chats come back."
 ;;;; Desktop
 
 (defun gm/bagatelle-eca-restore-save-desktop ()
-  "Save the desktop to `gm/bagatelle-eca-restore-desktop-dir' without asking.
-Does nothing in batch Emacs or when `gm/bagatelle-eca-restore-desktop-autosave'
-is nil.  The save always overwrites: restore within one interval of
-restarting, or the new session's layout replaces the old one."
+  "Save the buffers and window layout now, without asking.
+They go to `gm/bagatelle-eca-restore-desktop-dir', for \\[desktop-read]
+to bring back.  A timer and `kill-emacs-hook' call this, and a question
+from a timer would block Emacs, so the save always overwrites: restore
+within one interval of restarting, or the new session's layout replaces
+the old one.
+
+Does nothing in batch Emacs or when
+`gm/bagatelle-eca-restore-desktop-autosave' is nil."
   (interactive)
   (when (and gm/bagatelle-eca-restore-desktop-autosave (not noninteractive))
     (with-demoted-errors "gm/bagatelle-eca-restore-save-desktop: %S"
@@ -273,6 +293,8 @@ restarting, or the new session's layout replaces the old one."
 
 ;;;; Set-up, when this file loads
 
+;; The first two forms save the desktop: at quit, and on a timer for the
+;; quits that skip `kill-emacs-hook'.
 (add-hook 'kill-emacs-hook #'gm/bagatelle-eca-restore-save-desktop)
 (when (and gm/bagatelle-eca-restore-desktop-interval
            (not noninteractive)
@@ -281,8 +303,10 @@ restarting, or the new session's layout replaces the old one."
         (run-with-timer gm/bagatelle-eca-restore-desktop-interval
                         gm/bagatelle-eca-restore-desktop-interval
                         #'gm/bagatelle-eca-restore-save-desktop)))
+;; The chat list is recorded once ECA has loaded.
 (with-eval-after-load 'eca (gm/bagatelle-eca-restore--snapshot-enable))
+;; M-x desktop-read reopens the chats after the layout.
 (add-hook 'desktop-after-read-hook #'gm/bagatelle-eca-restore-open-chats)
 
-(provide 'bagatelle-eca-restore)
-;;; bagatelle-eca-restore.el ends here
+(provide 'bagatelle--desktop-read-eca)
+;;; bagatelle--desktop-read-eca.el ends here

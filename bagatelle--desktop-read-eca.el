@@ -52,6 +52,7 @@
 (declare-function eca-start-session "eca")
 (declare-function eca--session-status "eca-util")
 (declare-function eca--session-chats "eca-util")
+(declare-function eca--session-models "eca-util")
 (declare-function eca--session-workspace-folders "eca-util")
 (declare-function eca-api-request-async "eca-api")
 (declare-function eca-chat-title "eca-chat")
@@ -186,6 +187,27 @@ which case the earlier one was moved to the previous file."
         cur
       (gm/bagatelle-eca-restore--read-snapshot gm/bagatelle-eca-restore-previous-file))))
 
+(defcustom gm/bagatelle-eca-restore-models-timeout 30
+  "Seconds to wait for a restarted ECA server to list its models.
+Chats are reopened after that even when the list is still empty."
+  :type 'natnum)
+
+(defun gm/bagatelle-eca-restore--when-models-ready (session fn)
+  "Call FN with SESSION once SESSION's server has listed its models.
+A server that has just started answers `chat/open' before it knows its
+models, so a chat comes back without its model.  The list arrives in
+a `config/updated' that also resets every open chat to the default
+model, so waiting for the list also avoids that reset.  Gives up after
+`gm/bagatelle-eca-restore-models-timeout' seconds and calls FN anyway."
+  (let ((deadline (+ (float-time) gm/bagatelle-eca-restore-models-timeout)))
+    (cl-labels
+        ((check ()
+           (if (or (> (length (eca--session-models session)) 0)
+                   (>= (float-time) deadline))
+               (funcall fn session)
+             (run-with-timer 0.2 nil #'check))))
+      (check))))
+
 (defun gm/bagatelle-eca-restore--open-chat-ids (session ids done)
   "Reopen the chats IDS in SESSION, one after another, in the background.
 Then call DONE with the number reopened and the number already open.
@@ -262,12 +284,15 @@ died could jam the new Emacs before you can use it."
                 (eca-start-session
                  session
                  (lambda (s)
-                   (gm/bagatelle-eca-restore--open-chat-ids
-                    s ids
-                    (lambda (n already)
-                      (message "ECA restore: %s: reopened %d, %d already open, %d failed"
-                               (file-name-nondirectory root) n already
-                               (- (length ids) n already))))))))))))))
+                   (gm/bagatelle-eca-restore--when-models-ready
+                    s
+                    (lambda (s)
+                      (gm/bagatelle-eca-restore--open-chat-ids
+                       s ids
+                       (lambda (n already)
+                         (message "ECA restore: %s: reopened %d, %d already open, %d failed"
+                                  (file-name-nondirectory root) n already
+                                  (- (length ids) n already))))))))))))))))
 
 ;;;; Desktop
 

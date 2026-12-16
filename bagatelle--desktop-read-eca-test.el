@@ -25,7 +25,7 @@
 
 (defun gm/bagatelle-eca-restore-test-session (root chats &optional status)
   "A fake session for ROOT with CHATS, an alist of (ID . BUFFER)."
-  (list :root root :chats chats :status (or status 'started)))
+  (list :root root :chats chats :status (or status 'started) :models ["some/model"]))
 
 (defmacro gm/bagatelle-eca-restore-test-with-stubs (sessions &rest body)
   "Run BODY with ECA stubbed over SESSIONS, and snapshot files in a temp dir."
@@ -46,6 +46,8 @@
                     (lambda (s) (list (plist-get s :root))))
                    ((symbol-function 'eca--session-status)
                     (lambda (s) (plist-get s :status)))
+                   ((symbol-function 'eca--session-models)
+                    (lambda (s) (plist-get s :models)))
                    ((symbol-function 'eca--session-last-chat-buffer) #'ignore)
                    ((symbol-function 'eca-chat-title)
                     (lambda () (buffer-name)))
@@ -165,6 +167,31 @@
             (should (equal created (list (list root))))
             (should (equal (mapcar #'car gm/bagatelle-eca-restore-test-requests) '("a")))))
       (delete-directory root t))))
+
+(ert-deftest gm/bagatelle-eca-restore-test-waits-for-the-model-list ()
+  (let ((session (list :models []))
+        (gm/bagatelle-eca-restore-models-timeout 30)
+        timers called)
+    (gm/bagatelle-eca-restore-test-with-stubs nil
+      (cl-letf (((symbol-function 'run-with-timer)
+                 (lambda (_secs _repeat fn &rest _) (push fn timers))))
+        (gm/bagatelle-eca-restore--when-models-ready session (lambda (_s) (setq called t)))
+        ;; The server has not listed its models yet: keep waiting.
+        (should-not called)
+        (should (= (length timers) 1))
+        (funcall (pop timers))
+        (should-not called)
+        ;; Models arrive: the next check goes ahead.
+        (setf (plist-get session :models) ["a/b"])
+        (funcall (pop timers))
+        (should called)))))
+
+(ert-deftest gm/bagatelle-eca-restore-test-gives-up-waiting-for-models ()
+  (let ((gm/bagatelle-eca-restore-models-timeout 0) called)
+    (gm/bagatelle-eca-restore-test-with-stubs nil
+      (gm/bagatelle-eca-restore--when-models-ready
+       (list :models []) (lambda (_s) (setq called t)))
+      (should called))))
 
 ;;;; Desktop
 
